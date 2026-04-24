@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>주식 데일리 브리핑</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@300;400;500;700&family=JetBrains+Mono:wght@400;600&display=swap');
+  :root {
+    --bg: #0a0e1a; --bg2: #0f1628; --bg3: #161e35;
+    --border: #1e2d4a; --accent: #00d4ff; --accent2: #ff6b35;
+    --green: #00e676; --red: #ff4444;
+    --text: #e8eaf6; --text2: #8892b0; --text3: #4a5580;
+  }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { background:var(--bg); color:var(--text); font-family:'Noto Sans KR',sans-serif; min-height:100vh; padding:24px; }
+  .header { display:flex; align-items:center; justify-content:space-between; margin-bottom:28px; padding-bottom:20px; border-bottom:1px solid var(--border); }
+  .header-left h1 { font-size:22px; font-weight:700; color:var(--accent); }
+  .header-left .date { font-family:'JetBrains Mono',monospace; font-size:12px; color:var(--text3); margin-top:4px; }
+  .refresh-btn { background:linear-gradient(135deg,var(--accent),#0099cc); color:#000; border:none; padding:12px 28px; border-radius:8px; font-family:'Noto Sans KR',sans-serif; font-size:14px; font-weight:700; cursor:pointer; transition:all 0.2s; display:flex; align-items:center; gap:8px; }
+  .refresh-btn:hover { transform:translateY(-1px); box-shadow:0 4px 20px rgba(0,212,255,0.3); }
+  .refresh-btn:disabled { opacity:0.5; cursor:not-allowed; transform:none; }
+  .spin { animation:spin 1s linear infinite; display:inline-block; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:16px; margin-bottom:16px; }
+  .card { background:var(--bg2); border:1px solid var(--border); border-radius:12px; padding:20px; }
+  .card.full { grid-column:1/-1; }
+  .card-title { font-size:11px; font-weight:500; color:var(--text3); text-transform:uppercase; letter-spacing:1.5px; margin-bottom:14px; display:flex; align-items:center; gap:8px; }
+  .dot { width:6px; height:6px; border-radius:50%; background:var(--accent); display:inline-block; }
+  .dot.orange { background:var(--accent2); } .dot.green { background:var(--green); } .dot.red { background:var(--red); }
+  .content { font-size:13.5px; line-height:1.8; color:var(--text2); white-space:pre-wrap; }
+  .loading { color:var(--text3); font-style:italic; font-size:13px; }
+  .news-item { padding:10px 0; border-bottom:1px solid var(--border); }
+  .news-item:last-child { border-bottom:none; }
+  .news-title { font-size:13px; color:var(--text); line-height:1.5; }
+  .news-title a { color:var(--text); text-decoration:none; }
+  .news-title a:hover { color:var(--accent); }
+  .news-date { font-size:11px; color:var(--text3); margin-top:3px; font-family:'JetBrains Mono',monospace; }
+  .status-bar { display:flex; align-items:center; gap:12px; padding:10px 16px; background:var(--bg3); border-radius:8px; margin-bottom:16px; border:1px solid var(--border); }
+  .status-dot { width:8px; height:8px; border-radius:50%; background:var(--text3); }
+  .status-dot.active { background:var(--green); box-shadow:0 0 8px var(--green); animation:pulse 2s infinite; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.4} }
+  .status-text { font-size:12px; color:var(--text3); font-family:'JetBrains Mono',monospace; }
+  .empty-state { color:var(--text3); font-size:13px; text-align:center; padding:20px 0; font-style:italic; }
+  @media(max-width:768px){ .grid{grid-template-columns:1fr} body{padding:16px} }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <div class="header-left">
+    <h1>📊 주식 데일리 브리핑</h1>
+    <div class="date" id="currentDate"></div>
+  </div>
+  <button class="refresh-btn" id="refreshBtn" onclick="loadAll()">
+    <span id="btnIcon">▶</span>
+    <span id="btnText">브리핑 시작</span>
+  </button>
+</div>
+
+<div class="status-bar">
+  <div class="status-dot" id="statusDot"></div>
+  <div class="status-text" id="statusText">버튼을 눌러 오늘의 브리핑을 시작하세요</div>
+</div>
+
+<div class="grid">
+  <div class="card">
+    <div class="card-title"><span class="dot"></span>미장 · 해외 뉴스</div>
+    <div id="usNews"><div class="empty-state">대기 중...</div></div>
+  </div>
+  <div class="card">
+    <div class="card-title"><span class="dot orange"></span>국내 장전 핵심 뉴스</div>
+    <div id="krMorningNews"><div class="empty-state">대기 중...</div></div>
+  </div>
+</div>
+
+<div class="grid">
+  <div class="card">
+    <div class="card-title"><span class="dot green"></span>코스닥 · 테마 뉴스</div>
+    <div id="kosdaqNews"><div class="empty-state">대기 중...</div></div>
+  </div>
+  <div class="card">
+    <div class="card-title"><span class="dot red"></span>전날 시장 이슈</div>
+    <div id="prevNews"><div class="empty-state">대기 중...</div></div>
+  </div>
+</div>
+
+<div class="card full" style="margin-bottom:16px">
+  <div class="card-title"><span class="dot orange"></span>거래대금 상위 · 테마 종목 뉴스</div>
+  <div id="themeNews"><div class="empty-state">대기 중...</div></div>
+</div>
+
+<div class="card full">
+  <div class="card-title"><span class="dot"></span>대장주 · 주도주 뉴스</div>
+  <div id="topStockNews"><div class="empty-state">대기 중...</div></div>
+</div>
+
+<script>
+const CLIENT_ID = "yBooAcOaRPsyPfc5jE5D";
+const CLIENT_SECRET = "qPoV9aHfiJ";
+const PROXY = "https://corsproxy.io/?";
+
+function updateDate() {
+  const now = new Date();
+  const options = { year:'numeric', month:'long', day:'numeric', weekday:'long', timeZone:'Asia/Seoul' };
+  document.getElementById('currentDate').textContent = now.toLocaleDateString('ko-KR', options);
+}
+
+function setStatus(text, active=false) {
+  document.getElementById('statusText').textContent = text;
+  document.getElementById('statusDot').className = 'status-dot' + (active ? ' active' : '');
+}
+
+function formatDate(dateStr) {
+  if (!dateStr) return '';
+  const d = new Date(dateStr);
+  return d.toLocaleDateString('ko-KR', { month:'numeric', day:'numeric', hour:'numeric', minute:'numeric' });
+}
+
+function stripHtml(html) {
+  return html.replace(/<[^>]*>/g, '').replace(/&quot;/g,'"').replace(/&amp;/g,'&').replace(/&#039;/g,"'").replace(/&lt;/g,'<').replace(/&gt;/g,'>');
+}
+
+async function searchNews(query, display=5) {
+  const url = `${PROXY}https://openapi.naver.com/v1/search/news.json?query=${encodeURIComponent(query)}&display=${display}&sort=date`;
+  const res = await fetch(url, {
+    headers: {
+      'X-Naver-Client-Id': CLIENT_ID,
+      'X-Naver-Client-Secret': CLIENT_SECRET
+    }
+  });
+  const data = await res.json();
+  return data.items || [];
+}
+
+function renderNews(containerId, items) {
+  const el = document.getElementById(containerId);
+  if (!items || items.length === 0) {
+    el.innerHTML = '<div class="empty-state">뉴스를 찾을 수 없습니다</div>';
+    return;
+  }
+  el.innerHTML = items.map(item => `
+    <div class="news-item">
+      <div class="news-title"><a href="${item.link}" target="_blank">${stripHtml(item.title)}</a></div>
+      <div class="news-date">${formatDate(item.pubDate)}</div>
+    </div>
+  `).join('');
+}
+
+async function loadAll() {
+  const btn = document.getElementById('refreshBtn');
+  const icon = document.getElementById('btnIcon');
+  const btnText = document.getElementById('btnText');
+
+  btn.disabled = true;
+  icon.innerHTML = '<span class="spin">⟳</span>';
+  btnText.textContent = '분석 중...';
+
+  const ids = ['usNews','krMorningNews','kosdaqNews','prevNews','themeNews','topStockNews'];
+  ids.forEach(id => { document.getElementById(id).innerHTML = '<div class="loading">검색 중...</div>'; });
+
+  try {
+    setStatus('미국 증시 뉴스 검색 중...', true);
+    const us = await searchNews('미국증시 나스닥 뉴욕증시', 5);
+    renderNews('usNews', us);
+
+    setStatus('장전 뉴스 검색 중...', true);
+    const kr = await searchNews('코스피 코스닥 장전 증시전망', 5);
+    renderNews('krMorningNews', kr);
+
+    setStatus('코스닥 테마 검색 중...', true);
+    const kosdaq = await searchNews('코스닥 테마주 급등', 5);
+    renderNews('kosdaqNews', kosdaq);
+
+    setStatus('전날 시장 이슈 검색 중...', true);
+    const prev = await searchNews('코스피 코스닥 어제 시황', 5);
+    renderNews('prevNews', prev);
+
+    setStatus('거래대금 테마 검색 중...', true);
+    const theme = await searchNews('거래대금 상위 테마 코스닥', 6);
+    renderNews('themeNews', theme);
+
+    setStatus('대장주 검색 중...', true);
+    const top = await searchNews('대장주 주도주 급등 테마', 5);
+    renderNews('topStockNews', top);
+
+    setStatus('브리핑 완료 ✓', false);
+
+  } catch(err) {
+    setStatus('오류 발생 — 다시 시도해주세요', false);
+    console.error(err);
+  }
+
+  btn.disabled = false;
+  icon.innerHTML = '↺';
+  btnText.textContent = '새로고침';
+}
+
+updateDate();
+</script>
+</body>
+</html>
